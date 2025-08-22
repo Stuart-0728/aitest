@@ -70,8 +70,14 @@
     <aside class="card">
       <h3>实验原理</h3>
       <p>充电：vC(t)=V(1−e^{-t/τ})；放电：vC(t)=V e^{-t/τ}，τ=RC。t=τ 时充电到 63.2%，放电剩余 36.8%。</p>
+      <h3 style="margin-top:10px;">实验步骤</h3>
+      <ol>
+        <li>设置电阻 R、电容 C、电源 V 与时间轴范围 T，观察时间常数 τ=RC。</li>
+        <li>点击“充电”或“放电”，观察 vC(t) 曲线与 0.632V/0.368V 参考线。</li>
+        <li>根据右下建议气泡尝试“填入”参数，比较不同 τ 与 V 对曲线的影响。</li>
+      </ol>
       <h3 style="margin-top:10px;">AI 实验助手</h3>
-      <p class="subtle">右下角“AI”按钮可提问。</p>
+      <p class="subtle">右下角“AI”按钮可提问；点击建议气泡的“填入”将直接修改参数。</p>
     </aside>
   </div>
 </main>
@@ -88,7 +94,7 @@
   function sync(a,b){ a.addEventListener('input',()=>{b.value=a.value; redraw();}); b.addEventListener('change',()=>{a.value=b.value; b.value=a.value; redraw();});}
   sync(RR,Rn); sync(CC,Cn); sync(VV,Vn);
 
-  let mode='idle', t0=0, vC=0;
+  let mode='idle', t0=0, vC=0, elapsed=0;
 
   function params(){
     const Rk = Math.max(0.0001, +Rn.value); // kΩ
@@ -123,15 +129,17 @@
     ctx.setLineDash([]);
 
     // 曲线
+    const totalT = (+TT.value||20);
+    const tVis = (mode==='idle') ? 0 : Math.min(elapsed, totalT);
     const N=300;
     ctx.strokeStyle='#8ab4ff'; ctx.lineWidth=2; ctx.beginPath();
     for(let i=0;i<=N;i++){
-      const t = (i/N) * (+TT.value||20);
+      const t = (i/N) * tVis;
       let val=0;
       if(mode==='charge') val = V*(1-Math.exp(-t/tau));
       else if(mode==='discharge') val = V*Math.exp(-t/tau);
       else val = vC;
-      const x = 50 + (t/(+TT.value||20))*(w-70);
+      const x = 50 + ((t/totalT))*(w-70);
       const y = yOf(val);
       if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
     }
@@ -139,11 +147,40 @@
 
     // 当前状态下电容电压显示
     kVc.textContent = (vC).toFixed(3)+' V';
+
+    // AI 指引建议（去抖 + payload）
+    try {
+      if (window.ChatWidget && typeof ChatWidget.suggest === 'function') {
+        clearTimeout(window.__rcSugT);
+        window.__rcSugT = setTimeout(() => {
+          const p = params();
+          const tau = p.tau;
+          const curT = Math.max(1, +TT.value || 20);
+          let tip = '';
+          let payload = null;
+          if (curT < 4 * tau) {
+            const newT = Math.min(120, Math.max(1, Math.round(5 * tau)));
+            tip = '时间窗较短，可能看不清完整充放电过程。试试将时间轴设为约 5τ。';
+            payload = { T: newT };
+          } else if (tau < 0.5) {
+            tip = '时间常数 τ 偏小，曲线变化很快。试试增大电容 C（示例：+50 µF）。';
+            payload = { Cn: { delta: 50 } };
+          } else if (tau > 5) {
+            tip = '时间常数 τ 偏大，曲线变化较慢。试试减小电容 C（示例：−50 µF）。';
+            payload = { Cn: { delta: -50 } };
+          } else {
+            tip = '可适当增大电源电压 V，以提升曲线对比度（示例：+1 V）。';
+            payload = { Vn: { delta: 1 } };
+          }
+          ChatWidget.suggest(tip, payload);
+        }, 600);
+      }
+    } catch (_) {}
   }
 
   function start(modeNew){
     const p=params();
-    mode=modeNew; t0=performance.now()/1000;
+    mode=modeNew; t0=performance.now()/1000; elapsed=0;
     if(mode==='charge') vC=0;
     if(mode==='discharge') vC=p.V;
     loop();
@@ -153,15 +190,17 @@
     if(mode==='idle') return;
     const p=params();
     const t = performance.now()/1000 - t0;
+    elapsed = t;
     if(mode==='charge') vC = p.V*(1 - Math.exp(-t/p.tau));
     else if(mode==='discharge') vC = p.V*Math.exp(-t/p.tau);
     redraw();
+    if (elapsed >= (+TT.value || 20)) { mode='idle'; return; }
     requestAnimationFrame(loop);
   }
 
   btnCharge.addEventListener('click', ()=>start('charge'));
   btnDis.addEventListener('click', ()=>start('discharge'));
-  btnReset.addEventListener('click', ()=>{ mode='idle'; vC=0; redraw(); });
+  btnReset.addEventListener('click', ()=>{ mode='idle'; vC=0; elapsed=0; redraw(); });
 
   [RR, Rn, CC, Cn, VV, Vn, TT].forEach(x=>x.addEventListener('input', redraw));
   window.addEventListener('resize', redraw);
