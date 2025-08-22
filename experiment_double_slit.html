@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>双缝干涉可视化</title>
+  <link rel="stylesheet" href="assets/ui.css"/>
+  <style>
+    canvas.display { height: 380px; }
+    .legend { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <div class="title">双缝干涉可视化</div>
+  <nav>
+    <a href="./experiment_snell_refraction.html">折射</a>
+    <a href="./experiment_thin_lens.html">薄透镜</a>
+    <a href="./experiment_projectile_motion.html">抛体</a>
+  </nav>
+</header>
+
+<main class="container">
+  <div class="grid">
+    <section class="card">
+      <h2>参数设置</h2>
+      <p class="subtle">采用小角近似 sinθ≈y/L，强度 I(y)∝cos²(π d y/(λ L))（忽略单缝包络）。调整波长 λ、狭缝间距 d、屏距 L 观察条纹。</p>
+
+      <div class="panel-row">
+        <div>
+          <label>波长 λ (nm)</label>
+          <input id="lambda" type="number" class="input" min="350" max="750" step="1" value="550"/>
+        </div>
+        <div>
+          <label>狭缝间距 d (μm)</label>
+          <input id="d" type="number" class="input" min="1" max="200" step="1" value="20"/>
+        </div>
+      </div>
+      <div class="panel-row">
+        <div>
+          <label>屏距 L (m)</label>
+          <input id="L" type="number" class="input" min="0.1" max="10" step="0.1" value="1.0"/>
+        </div>
+        <div>
+          <label>屏宽 W (cm)</label>
+          <input id="W" type="number" class="input" min="5" max="200" step="1" value="40"/>
+        </div>
+      </div>
+
+
+      <div class="kpi" style="margin-top:12px;">
+        <div class="item"><div class="val" id="k-dy">-- mm</div><div class="lab">条纹间距 Δy</div></div>
+        <div class="item"><div class="val" id="k-m0">0</div><div class="lab">可见主极大数量（估计）</div></div>
+        <div class="item"><div class="val" id="k-center">y=0</div><div class="lab">中心亮纹位置</div></div>
+      </div>
+
+      <div class="card" style="margin-top:12px;">
+        <h3>屏上强度分布</h3>
+        <canvas id="view" class="display"></canvas>
+        <div class="legend">亮度按 I(y) 归一化绘制，忽略相机/人眼响应；屏宽可调。</div>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h3>实验原理</h3>
+      <ol>
+        <li>双缝干涉：光程差 δ≈d·y/L，强度 I∝cos²(πδ/λ)。</li>
+        <li>条纹间距 Δy≈λL/d，改变任一参数可成比例缩放条纹。</li>
+        <li>若考虑单缝宽度 a，则包络 ~ sinc²(π a y/(λ L))，本演示忽略以突出干涉条纹。</li>
+      </ol>
+      <h3 style="margin-top:10px;">实验步骤</h3>
+      <ol>
+        <li>设置波长 λ、狭缝间距 d、屏距 L 和屏宽 W。</li>
+        <li>观察屏上强度分布与条纹间距 Δy、主极大数量。</li>
+        <li>当出现右下角“AI”建议气泡时，可以点击“填入”一键调整参数，对比条纹变化。</li>
+      </ol>
+      <h3 style="margin-top:10px;">AI 实验助手</h3>
+      <p class="subtle">右下“AI”按钮可提问；点击建议气泡的“填入”将直接修改参数。</p>
+    </aside>
+  </div>
+</main>
+
+<script src="assets/ai.js"></script>
+<script src="assets/chat-widget.js"></script>
+<script>
+  const el=id=>document.getElementById(id);
+  const lam=el('lambda'), d=el('d'), L=el('L'), W=el('W');
+  const kDy=el('k-dy'), kM0=el('k-m0'), kC=el('k-center');
+  const cv=el('view'), ctx=cv.getContext('2d');
+
+  function params(){
+    const lambda = (+lam.value)*1e-9; // m
+    const dist = (+d.value)*1e-6; // m
+    const Lm = (+L.value); // m
+    const Wm = (+W.value)/100; // m
+    return {lambda, dist, Lm, Wm};
+  }
+
+  function draw(){
+    const {lambda, dist, Lm, Wm} = params();
+    const w=cv.clientWidth, h=cv.clientHeight; cv.width=w; cv.height=h; ctx.clearRect(0,0,w,h);
+
+    // 条纹间距 Δy = λ L / d
+    const dy = lambda*Lm/Math.max(1e-9, dist); // m
+    kDy.textContent = (dy*1000).toFixed(3)+' mm';
+    kC.textContent = 'y = 0';
+
+    // 估计可见主极大数量（屏宽内）
+    const nHalf = Math.floor((Wm/2)/Math.max(1e-9, dy));
+    kM0.textContent = String(nHalf*2+1);
+    // 轻量 AI 指引：根据条纹数量给出可操作建议（带 payload，一键填参）
+    try {
+      if (window.ChatWidget && typeof ChatWidget.suggest === 'function') {
+        clearTimeout(window.__dsSugT);
+        window.__dsSugT = setTimeout(() => {
+          let tip = '';
+          let payload = null;
+          const curLam = parseFloat(lam.value) || 550;   // nm
+          const curD   = parseFloat(d.value)   || 20;    // μm
+          const curL   = parseFloat(L.value)   || 1.0;   // m
+          const nHalfEst = nHalf;
+
+          if (nHalfEst < 5) {
+            tip = '条纹较少/较疏。试试增大屏距 L（例如 +0.5 m）或减小狭缝间距 d（例如 −5 μm）来增大可见条纹数。';
+            payload = { L: { delta: 0.5 } };
+          } else if (nHalfEst > 12) {
+            tip = '条纹过密。试试减小屏距 L（例如 −0.5 m）或增大狭缝间距 d（例如 +5 μm）以便观察。';
+            payload = { L: Math.max(0.1, curL - 0.5) };
+          } else {
+            const newLam = (Math.abs(curLam - 550) < 50) ? 650 : 450;
+            tip = `试试将波长 λ 调到 ${newLam} nm，比较条纹间距变化（Δy ∝ λ）。`;
+            payload = { lambda: newLam };
+          }
+          ChatWidget.suggest(tip, payload);
+        }, 600);
+      }
+    } catch (_) {}
+
+    // 将屏幕物理 y ∈ [-Wm/2, Wm/2] 映射到像素
+    function yFromPix(Y){ return ( (h/2 - Y) / (h-20) ) * Wm; }
+    function pixFromY(y){ return (h/2 - y/Wm * (h-20)); }
+
+    // 背景
+    ctx.fillStyle='rgba(0,0,0,0.25)';
+    ctx.fillRect(10,10,w-20,h-20);
+
+    // 遍历水平像素，计算强度 I(y)∝cos²(π d y/(λ L))
+    const grad = ctx.createLinearGradient(0,10,0,h-10);
+    // 竖向强度分布（这里画横向满宽的条带）
+    for(let Y=10; Y<=h-10; Y++){
+      const y = yFromPix(Y); // m
+      const phase = Math.PI * dist * y / Math.max(1e-12, (lambda*Lm));
+      const I = Math.cos(phase); const I2 = I*I; // 0~1
+      const val = Math.max(0, Math.min(1, I2));
+      const brightness = Math.round(20 + 235*val);
+      ctx.fillStyle = `rgb(${brightness},${brightness},${brightness})`;
+      ctx.fillRect(10, Y, w-20, 1);
+    }
+
+    // 轴与刻度
+    ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.lineWidth=1.5;
+    ctx.strokeRect(10,10,w-20,h-20);
+    ctx.fillStyle='rgba(255,255,255,0.8)'; ctx.font='12px system-ui';
+    ctx.fillText('+y', w-40, 24);
+    ctx.fillText('−y', w-40, h-14);
+
+    // 标注 Δy
+    const y0 = 0, y1 = dy;
+    const Y0 = pixFromY(y0), Y1 = pixFromY(y1);
+    ctx.strokeStyle='#8ab4ff'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(w-90, Y0); ctx.lineTo(w-90, Y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(w-94, Y0); ctx.lineTo(w-86, Y0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(w-94, Y1); ctx.lineTo(w-86, Y1); ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,0.8)'; ctx.fillText('Δy', w-84, (Y0+Y1)/2+4);
+  }
+
+  [lam,d,L,W].forEach(x=>x.addEventListener('change', draw));
+  window.addEventListener('resize', draw);
+  draw();
+
+
+  ChatWidget.init({
+    title:'双缝干涉 AI 助手',
+    tts:true, stt:true,
+    systemPrompt:'你是光学实验助手，擅长双缝干涉、条纹间距与实验布置优化的讲解。'
+  });
+
+  // 实验上下文：供聊天挂件读取
+  window.getExperimentContext = function () {
+    const lambdaNm = parseFloat(document.getElementById('lambda').value);
+    const dUm = parseFloat(document.getElementById('d').value);
+    const Lm = parseFloat(document.getElementById('L').value);
+    const Wcm = parseFloat(document.getElementById('W').value);
+    const lambda = isFinite(lambdaNm) ? lambdaNm * 1e-9 : null; // m
+    const dist = isFinite(dUm) ? dUm * 1e-6 : null; // m
+    const L = isFinite(Lm) ? Lm : null; // m
+    let dy = null;
+    if (lambda != null && dist != null && L != null && dist > 0) {
+      dy = lambda * L / dist; // m
+    }
+    return {
+      experiment: 'double_slit',
+      lambda_nm: isFinite(lambdaNm) ? +lambdaNm.toFixed(1) : null,
+      d_um: isFinite(dUm) ? +dUm.toFixed(2) : null,
+      L_m: isFinite(Lm) ? +Lm.toFixed(3) : null,
+      W_cm: isFinite(Wcm) ? +Wcm.toFixed(1) : null,
+      fringe_spacing_m: dy == null ? null : +dy.toFixed(6)
+    };
+  };
+</script>
+</body>
+</html>
